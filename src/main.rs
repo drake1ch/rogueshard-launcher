@@ -490,6 +490,12 @@ fn play(app: Arc<Mutex<App>>, proxy: EventLoopProxy<Ev>) {
     let _ = proxy.send_event(Ev::GameStarted);
     let steam = steam_session(&game);
     debug(&root, &format!("play: Steam session {}", steam.is_some()));
+    // what the player owns of the game's DLC (supporter pack and the others): the engine answers
+    // the game's steam_user_owns_dlc / steam_user_installed_dlc from these two lists
+    if let Some((owned, installed)) = steam.and_then(steam_dlc) {
+        debug(&root, &format!("play: DLC owned [{owned}], installed [{installed}]"));
+        c.env("RSR_STEAM_OWNED", owned).env("RSR_STEAM_INSTALLED", installed);
+    }
     let ok = match c.status() {
         Ok(s) if s.success() => {
             log(&proxy, "o", "game closed");
@@ -625,6 +631,46 @@ fn steam_session(game: &Path) -> Option<usize> {
         let init: extern "C" fn() -> bool = std::mem::transmute(init);
         if init() { Some(m as usize) } else { None }
     }
+}
+
+// The game's DLC by Steam app id, as scr_dlc_product_resolve_id lists them: the supporter pack,
+// the character pack, and the two later ones.
+#[cfg(windows)]
+const STEAM_DLC: [u32; 4] = [1230230, 3423690, 4506760, 4716860];
+
+// (owned, installed) among STEAM_DLC, comma-separated, asked through the open Steam session
+// (ISteamApps: BIsSubscribedApp and BIsDlcInstalled, what the game's own Steamworks DLL calls).
+// None when the DLL has no such calls.
+#[cfg(windows)]
+fn steam_dlc(m: usize) -> Option<(String, String)> {
+    use std::ffi::c_void;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetProcAddress(module: *mut c_void, name: *const u8) -> *mut c_void;
+    }
+    unsafe {
+        let m = m as *mut c_void;
+        let apps = GetProcAddress(m, b"SteamAPI_SteamApps_v008\0".as_ptr());
+        let owns = GetProcAddress(m, b"SteamAPI_ISteamApps_BIsSubscribedApp\0".as_ptr());
+        let inst = GetProcAddress(m, b"SteamAPI_ISteamApps_BIsDlcInstalled\0".as_ptr());
+        if apps.is_null() || owns.is_null() || inst.is_null() {
+            return None;
+        }
+        let apps: extern "C" fn() -> *mut c_void = std::mem::transmute(apps);
+        let owns: extern "C" fn(*mut c_void, u32) -> bool = std::mem::transmute(owns);
+        let inst: extern "C" fn(*mut c_void, u32) -> bool = std::mem::transmute(inst);
+        let a = apps();
+        if a.is_null() {
+            return None;
+        }
+        let list = |f: extern "C" fn(*mut c_void, u32) -> bool| STEAM_DLC.iter().filter(|id| f(a, **id)).map(|id| id.to_string()).collect::<Vec<_>>().join(",");
+        Some((list(owns), list(inst)))
+    }
+}
+
+#[cfg(not(windows))]
+fn steam_dlc(_: usize) -> Option<(String, String)> {
+    None
 }
 
 #[cfg(windows)]
@@ -1001,5 +1047,22 @@ mod speed_tests {
         assert_eq!(speed_text(2.0), "2");
         assert_eq!(speed_text(1.5), "1.5");
         assert_eq!(speed_text(0.25), "0.25");
+    }
+}
+
+#[cfg(all(test, windows))]
+mod steam_tests {
+    use super::*;
+
+    // Asks the running Steam which DLC the account owns (RSR_GAME_DIR: the game's folder).
+    // cargo test --release -- --ignored --nocapture steam_dlc
+    #[test]
+    #[ignore]
+    fn steam_dlc_of_the_real_session() {
+        let game = std::env::var("RSR_GAME_DIR").expect("RSR_GAME_DIR");
+        let m = steam_session(Path::new(&game)).expect("a Steam session");
+        let r = steam_dlc(m);
+        steam_end(Some(m));
+        println!("owned, installed: {:?}", r.expect("ISteamApps"));
     }
 }
