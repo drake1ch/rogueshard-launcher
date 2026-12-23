@@ -2,8 +2,8 @@
 // and watched in it, one replay for each character whatever number of files it is in. A replay holds
 // input and where the turns end, so it needs the very engine and data.win it was recorded with. When
 // the mods or the engine change, the old ones go to cache\replays\<hash>.win and <hash>.exe while a
-// replay still needs them. cache\replays\states holds the turns the engine worked out (its own
-// business, it keeps them within a size).
+// replay still needs them. cache\replays\states holds the turns themselves: the engine writes them
+// while the game is recorded (or works them out again, if they are gone), and keeps them within a size.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -28,6 +28,10 @@ pub fn dir(root: &Path) -> PathBuf {
 
 pub fn cache(root: &Path) -> PathBuf {
     root.join("cache").join("replays")
+}
+
+pub fn states(root: &Path) -> PathBuf {
+    cache(root).join("states")
 }
 
 // Characters deleted from the list whose turns share a file with another's.
@@ -112,7 +116,7 @@ pub fn watch(root: &Path, game: &Path, who: &str) -> Option<(PathBuf, Vec<String
     // the first turn's build, else the first that is still here (the player says so of the rest)
     let (exe, data) = r.builds.iter().find_map(|(e, d)| Some((find(e)?, find(d)?)))?;
     let text = |p: &Path| p.display().to_string();
-    let mut a = vec!["--data".into(), text(&data), "--who".into(), who.into(), "--cache".into(), text(&cache(root).join("states"))];
+    let mut a = vec!["--data".into(), text(&data), "--who".into(), who.into(), "--cache".into(), text(&states(root))];
     for f in &r.files {
         a.extend(["--replay".into(), text(&dir(root).join(f))]);
     }
@@ -173,6 +177,7 @@ pub fn delete(root: &Path, who: &str) -> std::io::Result<()> {
             shared = true;
         } else {
             std::fs::remove_file(dir(root).join(f))?;
+            forget_states(root, f);
         }
     }
     if shared {
@@ -182,6 +187,17 @@ pub fn delete(root: &Path, who: &str) -> std::io::Result<()> {
         std::fs::write(hidden_file(root), t)?;
     }
     Ok(())
+}
+
+// The kept turns of a file: <its name>_....states
+fn forget_states(root: &Path, f: &str) {
+    let own = format!("{}_", crate::stem(Path::new(f)));
+    for e in std::fs::read_dir(states(root)).into_iter().flatten().flatten() {
+        let n = e.file_name().to_string_lossy().into_owned();
+        if n.starts_with(&own) && n.ends_with(".states") {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
 }
 
 // rs.update({replays: [...]}) for the page. ok: 2 all of it can be watched, 1 a part, 0 none.
@@ -218,6 +234,20 @@ mod tests {
         assert_eq!((v[0].who.as_str(), v[0].turns), ("-:7:1", 80));
         assert_eq!(v[1].files, ["a.rsreplay", "b.rsreplay"], "only names of the folder");
         assert_eq!(v[1].builds[1], ("ff".to_string(), "dd".to_string()));
+    }
+
+    #[test]
+    fn kept_turns_go_with_their_file() {
+        let root = std::env::temp_dir().join(format!("rsl_states_{}", std::process::id()));
+        std::fs::create_dir_all(states(&root)).unwrap();
+        for n in ["a_live_1.states", "a_5_1.states", "ab_live_1.states", "a_x.txt"] {
+            std::fs::write(states(&root).join(n), "").unwrap();
+        }
+        forget_states(&root, "a.rsreplay");
+        let mut v: Vec<_> = std::fs::read_dir(states(&root)).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        v.sort();
+        assert_eq!(v, ["a_x.txt", "ab_live_1.states"]);
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     // With the real engine: RSL_ROOT is a test launcher folder whose engine and cache\\data.win made

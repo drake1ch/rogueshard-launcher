@@ -28,11 +28,11 @@
 На каждого персонажа один реплей: выход из игры его не обрывает, следующий запуск продолжает.
 Файл хранит не видео, а то, из чего игра сама повторит каждый ход, около 2 МБ за 10 минут:
 
-- при первом просмотре ходы загружаются (на 10 минут игры уходит около двух), загруженное видно на шкале и
-  сохраняется в `cache\replays\states` (до 6 ГБ, старое удаляется само);
-- внутри локации любой ход открывается сразу, другая локация - после короткой загрузки;
+- реплей открывается сразу целиком: ходы складываются в `cache\replays\states` прямо во время игры (до
+  20 ГБ, старое удаляется само). Если их там уже нет, реплей при открытии готовит их заново;
+- сверху скорость и весь реплей, под ним шкала ходов с названиями локаций: колесо мыши меняет масштаб;
 - кнопки -10, -1, +1, +10 ходов, прошлая и следующая локация, скорость от 0.5 до 16;
-- на паузе игра ваша: инвентарь, лог, ходьба. «Вернуть ход» (F9) или воспроизведение отменяют сделанное;
+- на паузе можно смотреть инвентарь, персонажа, умения, журнал и лог. Действовать в мире нельзя;
 - ваши сохранения реплей не читает и не меняет;
 - реплею нужны те же игра, моды и движок. Когда они меняются, лаунчер хранит старые (около 190 МБ
   в `cache\replays`), пока жив хоть один их реплей.
@@ -52,11 +52,11 @@ newest `v<version>` release, and the launcher from the newest `launcher-<n>` rel
 
 The Replays tab switches recording on and lists the recorded playthroughs (`replays`), one for each
 character: leaving the game does not end it, the next start goes on with it. A file holds no video but
-what the game needs to work every turn out again, about 2 MB for 10 minutes. The turns load the
-first time a replay is watched (about two minutes for 10 of play) and are kept in `cache\replays\states`
-(up to 6 GB). Any turn of a location opens at once, another location after a short load. While it is
-paused the game is yours; "Restore turn" (F9) or playing on takes back what you did. Your saves are
-neither read nor written. A replay needs its own build of the game, the mods and the engine: the
+what the game needs to work every turn out again, about 2 MB for 10 minutes. A
+replay opens at once as a whole: its turns are kept in `cache\replays\states` while you play (up to
+20 GB, the oldest go first); if they are gone, they are worked out again when it is opened. While it is
+paused the inventory, character, skills, journal and log can be looked at, but nothing can be done in
+the world. Your saves are neither read nor written. A replay needs its own build of the game, the mods and the engine: the
 launcher keeps the old one (about 190 MB in `cache\replays`) while a replay needs it.
 
 ## Building

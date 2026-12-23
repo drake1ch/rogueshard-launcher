@@ -493,7 +493,8 @@ fn play(app: Arc<Mutex<App>>, proxy: EventLoopProxy<Ev>) {
     if record {
         let f = replays::new_file(&root);
         log(&proxy, "", &format!("replays\\{}", f.file_name().unwrap_or_default().to_string_lossy()));
-        c.arg("--record-replay").arg(f);
+        // the turns are kept while they are played, so that the replay opens at once
+        c.arg("--record-replay").arg(f).arg("--live-states").arg(replays::states(&root));
     }
     if let Ok(f) = std::fs::File::create(root.join("last_run.log")) {
         if let Ok(f2) = f.try_clone() {

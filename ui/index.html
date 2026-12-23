@@ -88,7 +88,6 @@ a:hover { text-decoration: underline; }
 .tabs a.on { color: var(--text); border-bottom-color: var(--link); }
 .page { display: flex; flex-direction: column; gap: 14px; min-height: 0; flex: 1; }
 .page[hidden] { display: none; }
-.hint { color: var(--dim); font-size: 12px; margin-top: 4px; }
 .replaysec { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .replays { border: 1px solid var(--line); border-radius: 6px; overflow-y: auto; min-height: 60px; }
 .replays .empty { padding: 26px 14px; color: var(--dim); text-align: center; background: var(--panel-2); }
@@ -130,7 +129,6 @@ a:hover { text-decoration: underline; }
     <div class="page" id="pageReplays" hidden>
       <div class="box">
         <div class="row"><span data-t="record" style="color:var(--text)"></span><span class="toggle" id="record"></span></div>
-        <div class="hint" data-t="recordHint"></div>
       </div>
       <div class="sec replaysec">
         <h2><span data-t="tabReplays"></span> <span id="replaycount" style="color:var(--text)"></span><span class="act"><a data-cmd="replays" data-t="replaysFolder"></a></span></h2>
@@ -184,8 +182,7 @@ const T = {
     noModsReady: "<b>Готово</b>", patching: "<b>Собираю data.win:</b> ", loading: "<b>Загружаю data.win...</b>",
     saving: "<b>Сохраняю data.win...</b>", running: "<b>Игра запущена</b>", closed: "<b>Игра закрыта</b>",
     failed: "<b>Мод не применился.</b> Подробности в журнале", noGameErr: "<b>Stoneshard не найдена.</b> Установите игру в Steam или укажите её папку: Игра, Указать папку", pickGame: "Указать папку", autoMod: "Обновлять мод автоматически", autoLauncher: "Обновлять лаунчер автоматически", updating: "<b>Проверяю обновления...</b>",
-    tabGame: "Игра и моды", tabReplays: "Реплеи", replaysFolder: "Открыть папку replays", record: "Записывать каждую игру",
-    recordHint: "На каждого персонажа один реплей, выход из игры его не обрывает. Файл маленький: около 2 МБ за 10 минут. При первом просмотре ходы загружаются, дальше их можно листать сразу. На паузе игра ваша: инвентарь, лог, ходьба. Сохранения при этом не меняются.",
+    tabGame: "Игра и моды", tabReplays: "Реплеи", replaysFolder: "Открыть папку replays", record: "Записывать реплеи",
     noReplays: "Реплеев пока нет. Включите запись и сыграйте", watch: "Смотреть", delTip: "Удалить реплей", delAsk: "Удалить этот реплей? Вернуть его будет нельзя", yes: "Удалить", no: "Оставить",
     turns: "ходов:", noName: "Без имени", replayPart: "видна часть ходов", replayOld: "нет нужной сборки", replayOldTip: "Записано с другой сборкой игры и модов, а её файлов больше нет", mb: "МБ", kb: "КБ",
     watching: "<b>Открыт реплей</b>", watched: "<b>Просмотр закончен</b>", noBuild: "<b>Для этого реплея нет сборки</b>, с которой он записан", replayBad: "<b>Просмотр прервался с ошибкой.</b> Отчёт: last_replay.log",
@@ -204,8 +201,7 @@ const T = {
     noModsReady: "<b>Ready</b>", patching: "<b>Building data.win:</b> ", loading: "<b>Loading data.win...</b>",
     saving: "<b>Saving data.win...</b>", running: "<b>Game running</b>", closed: "<b>Game closed</b>",
     failed: "<b>A mod failed.</b> See the log for details", noGameErr: "<b>Stoneshard not found.</b> Install the game through Steam or choose its folder: Game, Choose folder", pickGame: "Choose folder", autoMod: "Update the mod automatically", autoLauncher: "Update the launcher automatically", updating: "<b>Checking for updates...</b>",
-    tabGame: "Game and mods", tabReplays: "Replays", replaysFolder: "Open the replays folder", record: "Record every game",
-    recordHint: "One replay for each character: leaving the game does not end it. The file is small, about 2 MB for 10 minutes. The turns load the first time you watch, then you can leaf through them at once. While it is paused the game is yours: inventory, log, walking. Your saves are never touched.",
+    tabGame: "Game and mods", tabReplays: "Replays", replaysFolder: "Open the replays folder", record: "Record replays",
     noReplays: "No replays yet. Switch recording on and play", watch: "Watch", delTip: "Delete the replay", delAsk: "Delete this replay? It cannot be brought back", yes: "Delete", no: "Keep",
     turns: "turns:", noName: "No name", replayPart: "only some turns", replayOld: "its build is gone", replayOldTip: "Recorded with another build of the game and mods, which is no longer here", mb: "MB", kb: "KB",
     watching: "<b>Replay open</b>", watched: "<b>Replay closed</b>", noBuild: "<b>The build this replay was recorded with is gone</b>", replayBad: "<b>The replay ended with an error.</b> Report: last_replay.log",
