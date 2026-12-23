@@ -22,6 +22,17 @@
 - **Обновлять лаунчер автоматически**: новый лаунчер (релиз `launcher-<n>`, версия 1.<n>: `launcher-18` это 1.18) ставится поверх
   старого, его версия видна под названием в окне лаунчера. Папка `mods`, настройки и сборка остаются.
 
+## Демки
+
+На вкладке «Демки» включается запись каждой игры и лежит список записанных (папка `demos`).
+Демка хранит нажатия, а не видео, около 2 МБ за час, и проигрывает её сама игра:
+
+- мотать можно в обе стороны по шкале или кнопками -100, -15, +15, +100 кадров, скорость от 0.5 до 16;
+- «Поиграть» (F9) отдаёт игру вам с этого места: инвентарь, лог, ходьба. «К демке» возвращает всё как было;
+- ваши сохранения демка не читает и не меняет;
+- нужна та же сборка игры и модов. Когда моды меняются, лаунчер хранит старую сборку (около 190 МБ
+  в `cache\demos`), пока жива хоть одна её демка.
+
 ---
 
 # Rogue Shard Launcher (English)
@@ -32,6 +43,14 @@ a `data.win` and runs the game on the Rogue Shard engine, without changing the g
 Download `RogueShard_Launcher-<n>.zip` from [Releases](../../releases), unpack it anywhere and run
 `Launcher.exe`. Settings has two switches, both on by default: the mod updates itself from the
 newest `v<version>` release, and the launcher from the newest `launcher-<n>` release (version 1.<n>: `launcher-18` is 1.18, shown under the title).
+
+## Demos
+
+The Demos tab switches recording on and lists the recorded games (`demos`). A demo holds input, not
+video (about 2 MB an hour), and the game itself plays it: go to any place, change the speed, or
+take over from any frame (F9) and go back to the demo. Your saves are neither read nor written.
+A demo needs its own build of the game and mods: after a mod update the launcher keeps the old one
+(about 190 MB in `cache\demos`) while a demo needs it.
 
 ## Building
 

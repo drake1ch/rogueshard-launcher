@@ -82,6 +82,28 @@ a:hover { text-decoration: underline; }
   padding: 1px 10px; font: 12px Consolas, monospace; cursor: pointer; }
 .key button.wait { border-color: var(--link); color: var(--link); }
 .key button.dup { border-color: var(--bad); color: var(--bad); }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 2px; }
+.tabs a { padding: 4px 16px 8px; color: var(--dim); font-weight: 600; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.tabs a:hover { text-decoration: none; color: var(--text); }
+.tabs a.on { color: var(--text); border-bottom-color: var(--link); }
+.page { display: flex; flex-direction: column; gap: 14px; min-height: 0; flex: 1; }
+.page[hidden] { display: none; }
+.hint { color: var(--dim); font-size: 12px; margin-top: 4px; }
+.demosec { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.demos { border: 1px solid var(--line); border-radius: 6px; overflow-y: auto; min-height: 60px; }
+.demos .empty { padding: 26px 14px; color: var(--dim); text-align: center; background: var(--panel-2); }
+.demo { display: grid; grid-template-columns: 1fr 74px 74px 92px 30px; align-items: center; gap: 12px; padding: 8px 12px; background: var(--panel-2); border-top: 1px solid var(--line); }
+.demo:first-child { border-top: 0; }
+.demo:nth-child(even) { background: var(--panel); }
+.demo .when { font-weight: 600; }
+.demo .note { font-weight: 400; font-size: 12px; color: #d8b45a; margin-left: 10px; }
+.demo .num { color: var(--dim); text-align: right; font-size: 13px; white-space: nowrap; }
+.demo button { background: var(--panel-3); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 3px 0; font: 600 12px "Segoe UI", sans-serif; cursor: pointer; }
+.demo button:hover:not([disabled]) { border-color: var(--link); }
+.demo button[disabled] { opacity: .4; cursor: default; }
+.demo .del:hover:not([disabled]) { border-color: var(--bad); color: var(--bad); }
+.demo.ask { grid-template-columns: 1fr 92px 92px; }
+.demo.ask .yes { border-color: var(--bad); color: var(--bad); }
 .logsec { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .log { flex: 1; min-height: 70px; background: #0a0c1a; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px;
   font: 12px/1.5 Consolas, monospace; color: var(--dim); overflow-y: auto; user-select: text; white-space: pre-wrap; word-break: break-all; }
@@ -104,6 +126,18 @@ a:hover { text-decoration: underline; }
     </div>
   </aside>
   <section class="main">
+    <div class="tabs"><a data-tab="game" data-t="tabGame"></a><a data-tab="demos" data-t="tabDemos"></a></div>
+    <div class="page" id="pageDemos" hidden>
+      <div class="box">
+        <div class="row"><span data-t="record" style="color:var(--text)"></span><span class="toggle" id="record"></span></div>
+        <div class="hint" data-t="recordHint"></div>
+      </div>
+      <div class="sec demosec">
+        <h2><span data-t="tabDemos"></span> <span id="democount" style="color:var(--text)"></span><span class="act"><a data-cmd="demos" data-t="demosFolder"></a></span></h2>
+        <div class="demos" id="demos"></div>
+      </div>
+    </div>
+    <div class="page" id="pageGame">
     <div class="sec">
       <h2><span data-t="mods"></span> <span id="modcount" style="color:var(--text)"></span><span class="act"><a data-cmd="mods" data-t="modsFolder"></a></span></h2>
       <div class="mods" id="mods"></div>
@@ -132,6 +166,7 @@ a:hover { text-decoration: underline; }
       <h2 data-t="log"></h2>
       <div class="log" id="log"></div>
     </div>
+    </div>
   </section>
 </div>
 <script>
@@ -149,6 +184,11 @@ const T = {
     noModsReady: "<b>Готово</b>", patching: "<b>Собираю data.win:</b> ", loading: "<b>Загружаю data.win...</b>",
     saving: "<b>Сохраняю data.win...</b>", running: "<b>Игра запущена</b>", closed: "<b>Игра закрыта</b>",
     failed: "<b>Мод не применился.</b> Подробности в журнале", noGameErr: "<b>Stoneshard не найдена.</b> Установите игру в Steam или укажите её папку: Игра, Указать папку", pickGame: "Указать папку", autoMod: "Обновлять мод автоматически", autoLauncher: "Обновлять лаунчер автоматически", updating: "<b>Проверяю обновления...</b>",
+    tabGame: "Игра и моды", tabDemos: "Демки", demosFolder: "Открыть папку demos", record: "Записывать каждую игру",
+    recordHint: "Демка хранит нажатия, а не видео: около 2 МБ за час. При просмотре её проигрывает сама игра: можно мотать в обе стороны, остановиться и взять управление, посмотреть инвентарь и лог. Сохранения при этом не меняются.",
+    noDemos: "Демок пока нет. Включите запись и сыграйте", watch: "Смотреть", delTip: "Удалить демку", delAsk: "Удалить эту демку? Вернуть её будет нельзя", yes: "Удалить", no: "Оставить",
+    demoCut: "запись оборвана", demoOld: "нет нужной сборки", demoOldTip: "Демка записана с другой сборкой игры и модов, а её файла больше нет", mb: "МБ", kb: "КБ",
+    watching: "<b>Открыта демка</b>", watched: "<b>Просмотр закончен</b>", noBuild: "<b>Для этой демки нет сборки</b>, с которой она записана", demoBad: "<b>Просмотр прервался с ошибкой.</b> Отчёт: last_demo.log",
     crashed: "<b>Игра завершилась с ошибкой.</b> Отчёт: last_run.log",
   },
   en: {
@@ -164,12 +204,18 @@ const T = {
     noModsReady: "<b>Ready</b>", patching: "<b>Building data.win:</b> ", loading: "<b>Loading data.win...</b>",
     saving: "<b>Saving data.win...</b>", running: "<b>Game running</b>", closed: "<b>Game closed</b>",
     failed: "<b>A mod failed.</b> See the log for details", noGameErr: "<b>Stoneshard not found.</b> Install the game through Steam or choose its folder: Game, Choose folder", pickGame: "Choose folder", autoMod: "Update the mod automatically", autoLauncher: "Update the launcher automatically", updating: "<b>Checking for updates...</b>",
+    tabGame: "Game and mods", tabDemos: "Demos", demosFolder: "Open the demos folder", record: "Record every game",
+    recordHint: "A demo holds input, not video: about 2 MB an hour. The game itself plays it back: go to any place, pause and take the controls, look into the inventory and the log. Your saves are never touched.",
+    noDemos: "No demos yet. Switch recording on and play", watch: "Watch", delTip: "Delete the demo", delAsk: "Delete this demo? It cannot be brought back", yes: "Delete", no: "Keep",
+    demoCut: "cut short", demoOld: "its build is gone", demoOldTip: "Recorded with another build of the game and mods, which is no longer here", mb: "MB", kb: "KB",
+    watching: "<b>Demo open</b>", watched: "<b>Demo closed</b>", noBuild: "<b>The build this demo was recorded with is gone</b>", demoBad: "<b>The demo ended with an error.</b> Report: last_demo.log",
     crashed: "<b>The game ended with an error.</b> Report: last_run.log",
   },
 };
 const SPEEDS = [1, 3, 5, 10, 20]; // the defaults, S.speeds holds the player's
 const DEFAULT_KEYS = ["Ctrl+1", "Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5"];
-let S = { lang: "ru", mods: [], disabled: [], phase: "ready", current: "", progress: 0, gameDir: "", vanilla: "", built: "", fresh: false, rebuild: false, keys: DEFAULT_KEYS.slice(), speeds: SPEEDS.slice(), modStates: {} };
+let S = { lang: "ru", mods: [], disabled: [], phase: "ready", current: "", progress: 0, gameDir: "", vanilla: "", built: "", fresh: false, rebuild: false, keys: DEFAULT_KEYS.slice(), speeds: SPEEDS.slice(), modStates: {}, record: false, demos: null };
+let tab = "game", asking = "";
 let waiting = -1;
 const send = m => window.ipc.postMessage(m);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -209,17 +255,19 @@ function render() {
   document.getElementById("gamedir").textContent = S.gameDir || t.noGame;
   document.getElementById("vanilla").textContent = S.vanilla || "-";
   document.getElementById("built").textContent = S.built || t.notBuilt;
+  document.getElementById("record").classList.toggle("on", S.record);
   document.getElementById("rebuild").classList.toggle("on", S.rebuild);
   document.getElementById("autoMod").classList.toggle("on", S.autoMod);
   document.getElementById("autoLauncher").classList.toggle("on", S.autoLauncher);
+  const inGame = S.phase === "running" || S.phase === "watching";
   const busy = ["patching", "loading", "saving", "updating"].includes(S.phase);
   document.getElementById("root").classList.toggle("busy", busy);
-  document.getElementById("root").classList.toggle("locked", busy || S.phase === "running");
+  document.getElementById("root").classList.toggle("locked", busy || inGame);
   const p = document.getElementById("play");
-  p.disabled = busy || S.phase === "running" || !S.gameDir;
-  p.textContent = busy ? t.playBusy : S.phase === "running" ? t.playRunning : t.play;
+  p.disabled = busy || inGame || !S.gameDir;
+  p.textContent = busy ? t.playBusy : inGame ? t.playRunning : t.play;
   const s = document.getElementById("status");
-  s.classList.toggle("err", ["failed", "noGame", "crashed"].includes(S.phase));
+  s.classList.toggle("err", ["failed", "noGame", "crashed", "noBuild", "demoBad"].includes(S.phase));
   s.innerHTML = !S.gameDir ? t.noGameErr
     : S.phase === "patching" ? t.patching + esc(S.current)
     : S.phase === "ready" ? (!S.mods.length ? t.noModsReady : S.fresh && !S.rebuild ? t.ready : t.needBuild)
@@ -227,6 +275,37 @@ function render() {
   document.getElementById("fill").style.width = Math.round(S.progress * 100) + "%";
   document.querySelectorAll(".lang button").forEach(b => b.classList.toggle("on", b.dataset.l === S.lang));
   renderKeys();
+  document.querySelectorAll("[data-tab]").forEach(a => a.classList.toggle("on", a.dataset.tab === tab));
+  document.getElementById("pageGame").hidden = tab !== "game";
+  document.getElementById("pageDemos").hidden = tab !== "demos";
+  renderDemos(busy || inGame);
+}
+// 2026-12-23_18-40-05.rsdemo -> 23.12.2026, 18:40; a renamed file shows its name
+function demoName(f) {
+  const m = /^(\d{4})-(\d\d)-(\d\d)_(\d\d)-(\d\d)-\d\d\.rsdemo$/.exec(f);
+  return m ? `${m[3]}.${m[2]}.${m[1]}, ${m[4]}:${m[5]}` : f.replace(/\.rsdemo$/, "");
+}
+function demoLength(frames) {
+  const s = Math.floor(frames / 40), p = n => String(n).padStart(2, "0"); // the game's 40 frames a second
+  return s >= 3600 ? `${Math.floor(s / 3600)}:${p(Math.floor(s / 60) % 60)}:${p(s % 60)}` : `${Math.floor(s / 60)}:${p(s % 60)}`;
+}
+function renderDemos(locked) {
+  const t = T[S.lang], box = document.getElementById("demos");
+  document.getElementById("democount").textContent = S.demos && S.demos.length ? S.demos.length : "";
+  if (!S.demos) { box.innerHTML = `<div class="empty">...</div>`; return; }
+  if (!S.demos.length) { box.innerHTML = `<div class="empty">${t.noDemos}</div>`; return; }
+  box.innerHTML = S.demos.map(d => {
+    if (asking === d.file) return `<div class="demo ask"><span>${t.delAsk}</span><button class="yes" data-yes="${esc(d.file)}">${t.yes}</button><button data-no="1">${t.no}</button></div>`;
+    const note = !d.ok ? `<span class="note" title="${t.demoOldTip}">${t.demoOld}</span>` : !d.whole ? `<span class="note">${t.demoCut}</span>` : "";
+    const size = d.bytes < 1e6 ? Math.max(1, Math.round(d.bytes / 1e3)) + " " + t.kb : (d.bytes / 1e6).toFixed(1) + " " + t.mb;
+    return `<div class="demo"><span class="when">${esc(demoName(d.file))}${note}</span><span class="num">${demoLength(d.frames)}</span><span class="num">${size}</span>`
+      + `<button data-watch="${esc(d.file)}" ${locked || !d.ok ? "disabled" : ""}>${t.watch}</button>`
+      + `<button class="del" data-del="${esc(d.file)}" title="${t.delTip}" ${locked ? "disabled" : ""}>&#10005;</button></div>`;
+  }).join("");
+  box.querySelectorAll("[data-watch]").forEach(b => b.onclick = () => { S.phase = "watching"; render(); send("watch:" + b.dataset.watch); });
+  box.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { asking = b.dataset.del; render(); });
+  box.querySelectorAll("[data-no]").forEach(b => b.onclick = () => { asking = ""; render(); });
+  box.querySelectorAll("[data-yes]").forEach(b => b.onclick = () => { asking = ""; send("deldemo:" + b.dataset.yes); });
 }
 function parseSpeed(v) {
   const n = parseFloat(String(v).trim().replace(/^[xXхХ]+|[xXхХ]+$/g, "").replace(",", "."));
@@ -271,12 +350,19 @@ document.getElementById("pickGame").onclick = () => send("pickgame");
 document.getElementById("rebuild").onclick = () => send("rebuild:" + (S.rebuild ? 0 : 1));
 document.getElementById("autoMod").onclick = () => send("automod:" + (S.autoMod ? 0 : 1));
 document.getElementById("autoLauncher").onclick = () => send("autolauncher:" + (S.autoLauncher ? 0 : 1));
+document.getElementById("record").onclick = () => send("record:" + (S.record ? 0 : 1));
+document.querySelectorAll("[data-tab]").forEach(a => a.onclick = () => { tab = a.dataset.tab; asking = ""; render(); if (tab === "demos") send("demos"); });
 document.querySelectorAll(".lang button").forEach(b => b.onclick = () => send("lang:" + b.dataset.l));
 document.querySelectorAll("[data-cmd]").forEach(a => a.onclick = () => send("open:" + a.dataset.cmd));
 document.addEventListener("contextmenu", e => e.preventDefault());
 const LOG_MAX = 400;
 window.rs = {
-  update(st) { Object.assign(S, st); render(); },
+  update(st) {
+    const was = S.phase;
+    Object.assign(S, st);
+    render();
+    if (tab === "demos" && was !== S.phase && was !== "ready") send("demos"); // a game just recorded
+  },
   log(lines) {
     const box = document.getElementById("log");
     const atEnd = box.scrollTop + box.clientHeight >= box.scrollHeight - 4;
@@ -294,7 +380,7 @@ window.rs = {
 render();
 send("ready");
 // mods dropped into the folder show up without a restart
-setInterval(() => { if (!["patching", "loading", "saving", "running"].includes(S.phase)) send("refresh"); }, 2000);
+setInterval(() => { if (!["patching", "loading", "saving", "running", "watching"].includes(S.phase)) send("refresh"); }, 2000);
 </script>
 </body>
 </html>

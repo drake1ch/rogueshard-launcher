@@ -7,7 +7,8 @@
 //   cache\         data.win built from them, build.key, patch.log
 //   keys.ini       the speed hotkeys, read by the engine
 //   launcher.ini   language, "rebuild every launch", the hotkeys
-//   last_run.log   the engine's output of the last game
+//   last_run.log   the engine's output of the last game (last_demo.log: of the last demo watched)
+//   demos\         recorded runs (demos.rs)
 //
 // Play: when mods\ holds .sml files and the build is stale (mods, load order or vanilla file
 // changed, not the patcher: cache\build.key, the same key as `rsr launch`) or "rebuild" is on, ModPatcher
@@ -26,6 +27,7 @@ use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::window::WindowBuilder;
 use wry::WebViewBuilder;
 
+mod demos;
 mod update;
 
 #[cfg(windows)]
@@ -48,6 +50,7 @@ enum Ev {
 struct Settings {
     lang: String,
     rebuild: bool,
+    record: bool, // every game is recorded into demos\
     keys: Vec<String>,
     speeds: Vec<f64>, // the speed of each hotkey ("speed<i>=" in launcher.ini)
     disabled: Vec<String>, // mods switched off (file names without .sml)
@@ -165,7 +168,7 @@ fn vanilla_of(game: &Path) -> Result<PathBuf, String> {
 // --- settings ---------------------------------------------------------------------------------
 
 fn load_settings(root: &Path) -> Settings {
-    let mut s = Settings { lang: "ru".into(), rebuild: false, disabled: vec![], game: None, auto_mod: true, auto_launcher: true, keys: DEFAULT_KEYS.iter().map(|k| k.to_string()).collect(), speeds: SPEEDS.to_vec() };
+    let mut s = Settings { lang: "ru".into(), rebuild: false, record: false, disabled: vec![], game: None, auto_mod: true, auto_launcher: true, keys: DEFAULT_KEYS.iter().map(|k| k.to_string()).collect(), speeds: SPEEDS.to_vec() };
     if let Ok(t) = std::fs::read_to_string(root.join("launcher.ini")) {
         for l in t.lines() {
             let Some((k, v)) = l.split_once('=') else { continue };
@@ -173,6 +176,7 @@ fn load_settings(root: &Path) -> Settings {
             match k {
                 "lang" if v == "ru" || v == "en" => s.lang = v.into(),
                 "rebuild" => s.rebuild = v == "1",
+                "record" => s.record = v == "1",
                 "game" if !v.is_empty() => s.game = Some(PathBuf::from(v)),
                 "automod" => s.auto_mod = v != "0",
                 "autolauncher" => s.auto_launcher = v != "0",
@@ -215,7 +219,7 @@ fn system_is_russian() -> bool {
 }
 
 fn save_settings(root: &Path, s: &Settings) {
-    let mut t = format!("lang={}\nrebuild={}\ndisabled={}\nautomod={}\nautolauncher={}\n", s.lang, if s.rebuild { 1 } else { 0 }, s.disabled.join("|"), s.auto_mod as u8, s.auto_launcher as u8);
+    let mut t = format!("lang={}\nrecord={}\nrebuild={}\ndisabled={}\nautomod={}\nautolauncher={}\n", s.lang, s.record as u8, if s.rebuild { 1 } else { 0 }, s.disabled.join("|"), s.auto_mod as u8, s.auto_launcher as u8);
     if let Some(g) = &s.game {
         t += &format!("game={}\n", g.display());
     }
@@ -334,7 +338,12 @@ fn log(proxy: &EventLoopProxy<Ev>, cls: &str, text: &str) {
 fn date_of(p: &Path) -> String {
     // dd.mm hh:mm, local time through the file's age (no time zone crate): the build's own date
     let Ok(m) = std::fs::metadata(p).and_then(|m| m.modified()) else { return String::new() };
-    let st: std::time::SystemTime = m;
+    let (_, mo, d, h, mi, _) = civil(m);
+    format!("{d:02}.{mo:02} {h:02}:{mi:02}")
+}
+
+// local time: year, month, day, hour, minute, second
+fn civil(st: std::time::SystemTime) -> (i64, i64, i64, i64, i64, i64) {
     let secs = st.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0) + local_offset();
     let days = secs.div_euclid(86400);
     let (h, mi) = ((secs.rem_euclid(86400)) / 3600, (secs.rem_euclid(3600)) / 60);
@@ -347,7 +356,7 @@ fn date_of(p: &Path) -> String {
     let mp = (5 * doy + 2) / 153;
     let d = doy - (153 * mp + 2) / 5 + 1;
     let mo = if mp < 10 { mp + 3 } else { mp - 9 };
-    format!("{d:02}.{mo:02} {h:02}:{mi:02}")
+    (yoe + era * 400 + (mo <= 2) as i64, mo, d, h, mi, secs.rem_euclid(60))
 }
 
 #[cfg(windows)]
@@ -390,7 +399,7 @@ impl App {
         let data = self.root.join("cache").join("data.win");
         let built = if data.exists() { format!("cache\\data.win · {}", date_of(&data)) } else { String::new() };
         format!(
-            "rs.update({{lang:{},disabled:{},mods:{},gameDir:{},vanilla:{},built:{},fresh:{},rebuild:{},keys:{},speeds:[{}],autoMod:{},autoLauncher:{},launcherBuild:{},launcherVersion:{}}})",
+            "rs.update({{lang:{},disabled:{},mods:{},gameDir:{},vanilla:{},built:{},fresh:{},rebuild:{},record:{},keys:{},speeds:[{}],autoMod:{},autoLauncher:{},launcherBuild:{},launcherVersion:{}}})",
             js_str(&self.settings.lang),
             js_list(&self.settings.disabled),
             js_list(&names),
@@ -399,6 +408,7 @@ impl App {
             js_str(&built),
             fresh,
             self.settings.rebuild,
+            self.settings.record,
             js_list(&self.settings.keys),
             self.settings.speeds.iter().map(|v| speed_text(*v)).collect::<Vec<_>>().join(","),
             self.settings.auto_mod,
@@ -426,9 +436,9 @@ fn open(target: &str) {
 
 // Play, on a thread of its own: the build if needed, then the game until it closes.
 fn play(app: Arc<Mutex<App>>, proxy: EventLoopProxy<Ev>) {
-    let (root, game, rebuild, disabled) = {
+    let (root, game, rebuild, record, disabled) = {
         let a = app.lock().unwrap();
-        (a.root.clone(), a.game.clone(), a.settings.rebuild, a.settings.disabled.clone())
+        (a.root.clone(), a.game.clone(), a.settings.rebuild, a.settings.record, a.settings.disabled.clone())
     };
     let done = |phase: &str| {
         app.lock().unwrap().busy = false;
@@ -456,6 +466,7 @@ fn play(app: Arc<Mutex<App>>, proxy: EventLoopProxy<Ev>) {
         let out = root.join("cache").join("data.win");
         debug(&root, &format!("play: vanilla {}, {} mods, fresh {}", vanilla.display(), mods.len(), is_fresh(&root, &key)));
         if rebuild || !is_fresh(&root, &key) {
+            demos::keep_build(&root);
             if !patch(&root, &vanilla, &mods, &disabled, &out, &key, &proxy) {
                 done("failed");
                 return;
@@ -479,6 +490,11 @@ fn play(app: Arc<Mutex<App>>, proxy: EventLoopProxy<Ev>) {
     }
     // the game's own saves and settings (%LOCALAPPDATA%\StoneShard), as the real game
     c.arg("--game").arg(&game).arg("--real-saves");
+    if record {
+        let f = demos::new_file(&root);
+        log(&proxy, "", &format!("demos\\{}", f.file_name().unwrap_or_default().to_string_lossy()));
+        c.arg("--record").arg(f);
+    }
     if let Ok(f) = std::fs::File::create(root.join("last_run.log")) {
         if let Ok(f2) = f.try_clone() {
             c.stdout(f).stderr(f2);
@@ -515,6 +531,55 @@ fn play(app: Arc<Mutex<App>>, proxy: EventLoopProxy<Ev>) {
     };
     steam_end(steam);
     let _ = proxy.send_event(Ev::GameEnded(ok));
+}
+
+// A demo in the engine's player, on a thread of its own. The engine plays it in a save folder of
+// the demo's own; the player's saves are not passed at all.
+fn watch(app: Arc<Mutex<App>>, proxy: EventLoopProxy<Ev>, file: String) {
+    let (root, game, lang) = {
+        let a = app.lock().unwrap();
+        (a.root.clone(), a.game.clone(), a.settings.lang.clone())
+    };
+    let done = |phase: &str| {
+        app.lock().unwrap().busy = false;
+        send_js(&proxy, format!("rs.update({{phase:{}}})", js_str(phase)));
+    };
+    let (Some(game), Some(path)) = (game, demos::path_of(&root, &file)) else {
+        done("noGame");
+        return;
+    };
+    let Some(data) = demos::build_for(&root, Some(&game), &file) else {
+        done("noBuild");
+        return;
+    };
+    send_js(&proxy, "rs.update({phase:\"watching\"})".into());
+    let mut c = Command::new(update::game_exe(&root));
+    c.current_dir(&root).arg("launch").arg("--data").arg(&data).arg("--game").arg(&game).arg("--demo").arg(&path).env("RSR_LANG", lang);
+    if let Ok(f) = std::fs::File::create(root.join("last_demo.log")) {
+        if let Ok(f2) = f.try_clone() {
+            c.stdout(f).stderr(f2);
+        }
+    }
+    #[cfg(windows)]
+    c.creation_flags(CREATE_NO_WINDOW);
+    debug(&root, &format!("watch: {file} with {}", data.display()));
+    log(&proxy, "", &format!("demos\\{file}"));
+    let _ = proxy.send_event(Ev::GameStarted);
+    let code = c.status().ok().and_then(|s| s.code());
+    debug(&root, &format!("watch: code {code:?}"));
+    match code {
+        Some(0) => done("watched"),
+        // the replay left the recording; the player has said so
+        Some(3) => {
+            log(&proxy, "w", "the replay left the recording: last_demo.log");
+            done("watched");
+        }
+        c => {
+            log(&proxy, "e", &format!("the demo ended with code {}: last_demo.log", c.unwrap_or(-1)));
+            done("demoBad");
+        }
+    }
+    let _ = proxy.send_event(Ev::GameEnded(code == Some(0)));
 }
 
 // The launcher window's HWND, the owner of the folder dialog.
@@ -887,7 +952,9 @@ fn main() {
                         if cmd == "ready" && autoplay {
                             autoplay = false;
                             update_due = false;
-                            let _ = ipc_self.send_event(Ev::Ipc("play".into()));
+                            // --watch FILE: a demo instead (tests)
+                            let w = std::env::args().skip_while(|a| a != "--watch").nth(1);
+                            let _ = ipc_self.send_event(Ev::Ipc(w.map(|w| format!("watch:{w}")).unwrap_or("play".into())));
                         }
                         // the first time the page is up: updates from GitHub, Play waits for them
                         if cmd == "ready" && update_due && !a.busy && (a.settings.auto_mod || a.settings.auto_launcher) {
@@ -930,6 +997,26 @@ fn main() {
                         } else {
                             a.settings.auto_launcher = arg == "1";
                         }
+                        save_settings(&a.root, &a.settings);
+                        let js = a.state_js();
+                        let _ = webview.evaluate_script(&js);
+                    }
+                    "demos" | "deldemo" => {
+                        if let Some(p) = (cmd == "deldemo").then(|| demos::path_of(&a.root, &arg)).flatten() {
+                            if let Err(e) = std::fs::remove_file(&p) {
+                                log(&proxy, "e", &format!("{}: {e}", p.display()));
+                            }
+                        }
+                        let (root, game, p2) = (a.root.clone(), a.game.clone(), proxy.clone());
+                        std::thread::spawn(move || send_js(&p2, demos::js(&root, game.as_deref())));
+                    }
+                    "watch" if !a.busy => {
+                        a.busy = true;
+                        let (app2, p2) = (app.clone(), proxy.clone());
+                        std::thread::spawn(move || watch(app2, p2, arg));
+                    }
+                    "record" => {
+                        a.settings.record = arg == "1";
                         save_settings(&a.root, &a.settings);
                         let js = a.state_js();
                         let _ = webview.evaluate_script(&js);
@@ -986,6 +1073,10 @@ fn main() {
                                 let d = std::env::var("LOCALAPPDATA").map(PathBuf::from).unwrap_or_default().join("StoneShard");
                                 let _ = std::fs::create_dir_all(&d);
                                 d.display().to_string()
+                            }
+                            "demos" => {
+                                let _ = std::fs::create_dir_all(demos::dir(&a.root));
+                                demos::dir(&a.root).display().to_string()
                             }
                             "logs" => a.root.display().to_string(),
                             _ => WIKI.to_string(),
