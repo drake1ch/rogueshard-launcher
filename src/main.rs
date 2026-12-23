@@ -999,6 +999,13 @@ fn main() {
                         let js = a.state_js();
                         let _ = webview.evaluate_script(&js);
                     }
+                    "renreplay" => {
+                        if let Some((who, name)) = arg.split_once('\t') {
+                            if let Err(e) = replays::rename(&a.root, who, name) {
+                                log(&proxy, "e", &format!("replays: {e}"));
+                            }
+                        }
+                    }
                     "replays" | "delreplay" => {
                         if cmd == "delreplay" {
                             if let Err(e) = replays::delete(&a.root, &arg) {

@@ -33,6 +33,8 @@
 - сверху скорость и весь реплей, под ним шкала ходов с названиями локаций: колесо мыши меняет масштаб;
 - кнопки -10, -1, +1, +10 ходов, прошлая и следующая локация, скорость от 0.5 до 16;
 - на паузе можно смотреть инвентарь, персонажа, умения, журнал и лог. Действовать в мире нельзя;
+- звук слышен на любой скорости и на паузе, во время перемотки он выключен;
+- карандаш в списке даёт реплею своё название вместо имени персонажа (пустое возвращает имя);
 - ваши сохранения реплей не читает и не меняет;
 - реплею нужны те же игра, моды и движок. Когда они меняются, лаунчер хранит старые (около 190 МБ
   в `cache\replays`), пока жив хоть один их реплей.
@@ -56,7 +58,8 @@ what the game needs to work every turn out again, about 2 MB for 10 minutes. A
 replay opens at once as a whole: its turns are kept in `cache\replays\states` while you play (up to
 20 GB, the oldest go first); if they are gone, they are worked out again when it is opened. While it is
 paused the inventory, character, skills, journal and log can be looked at, but nothing can be done in
-the world. Your saves are neither read nor written. A replay needs its own build of the game, the mods and the engine: the
+the world. Sound is heard at any speed and on pause, and is off while you seek. The pencil in the list
+gives a replay a name of its own instead of the character's. Your saves are neither read nor written. A replay needs its own build of the game, the mods and the engine: the
 launcher keeps the old one (about 190 MB in `cache\replays`) while a replay needs it.
 
 ## Building

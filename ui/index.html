@@ -91,7 +91,7 @@ a:hover { text-decoration: underline; }
 .replaysec { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .replays { border: 1px solid var(--line); border-radius: 6px; overflow-y: auto; min-height: 60px; }
 .replays .empty { padding: 26px 14px; color: var(--dim); text-align: center; background: var(--panel-2); }
-.replay { display: grid; grid-template-columns: 1fr 128px 84px 64px 92px 30px; align-items: center; gap: 12px; padding: 8px 12px; background: var(--panel-2); border-top: 1px solid var(--line); }
+.replay { display: grid; grid-template-columns: 1fr 128px 84px 64px 92px 30px 30px; align-items: center; gap: 12px; padding: 8px 12px; background: var(--panel-2); border-top: 1px solid var(--line); }
 .replay:first-child { border-top: 0; }
 .replay:nth-child(even) { background: var(--panel); }
 .replay .when { font-weight: 600; }
@@ -101,6 +101,8 @@ a:hover { text-decoration: underline; }
 .replay button:hover:not([disabled]) { border-color: var(--link); }
 .replay button[disabled] { opacity: .4; cursor: default; }
 .replay .del:hover:not([disabled]) { border-color: var(--bad); color: var(--bad); }
+.replay .when { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.replay input { width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--link); border-radius: 4px; padding: 2px 8px; font: 600 14px "Segoe UI", sans-serif; outline: none; }
 .replay.ask { grid-template-columns: 1fr 92px 92px; }
 .replay.ask .yes { border-color: var(--bad); color: var(--bad); }
 .logsec { flex: 1; display: flex; flex-direction: column; min-height: 0; }
@@ -183,7 +185,7 @@ const T = {
     saving: "<b>Сохраняю data.win...</b>", running: "<b>Игра запущена</b>", closed: "<b>Игра закрыта</b>",
     failed: "<b>Мод не применился.</b> Подробности в журнале", noGameErr: "<b>Stoneshard не найдена.</b> Установите игру в Steam или укажите её папку: Игра, Указать папку", pickGame: "Указать папку", autoMod: "Обновлять мод автоматически", autoLauncher: "Обновлять лаунчер автоматически", updating: "<b>Проверяю обновления...</b>",
     tabGame: "Игра и моды", tabReplays: "Реплеи", replaysFolder: "Открыть папку replays", record: "Записывать реплеи",
-    noReplays: "Реплеев пока нет. Включите запись и сыграйте", watch: "Смотреть", delTip: "Удалить реплей", delAsk: "Удалить этот реплей? Вернуть его будет нельзя", yes: "Удалить", no: "Оставить",
+    noReplays: "Реплеев пока нет. Включите запись и сыграйте", watch: "Смотреть", renTip: "Переименовать", save: "Сохранить", cancel: "Отмена", delTip: "Удалить реплей", delAsk: "Удалить этот реплей? Вернуть его будет нельзя", yes: "Удалить", no: "Оставить",
     turns: "ходов:", noName: "Без имени", replayPart: "видна часть ходов", replayOld: "нет нужной сборки", replayOldTip: "Записано с другой сборкой игры и модов, а её файлов больше нет", mb: "МБ", kb: "КБ",
     watching: "<b>Открыт реплей</b>", watched: "<b>Просмотр закончен</b>", noBuild: "<b>Для этого реплея нет сборки</b>, с которой он записан", replayBad: "<b>Просмотр прервался с ошибкой.</b> Отчёт: last_replay.log",
     crashed: "<b>Игра завершилась с ошибкой.</b> Отчёт: last_run.log",
@@ -202,7 +204,7 @@ const T = {
     saving: "<b>Saving data.win...</b>", running: "<b>Game running</b>", closed: "<b>Game closed</b>",
     failed: "<b>A mod failed.</b> See the log for details", noGameErr: "<b>Stoneshard not found.</b> Install the game through Steam or choose its folder: Game, Choose folder", pickGame: "Choose folder", autoMod: "Update the mod automatically", autoLauncher: "Update the launcher automatically", updating: "<b>Checking for updates...</b>",
     tabGame: "Game and mods", tabReplays: "Replays", replaysFolder: "Open the replays folder", record: "Record replays",
-    noReplays: "No replays yet. Switch recording on and play", watch: "Watch", delTip: "Delete the replay", delAsk: "Delete this replay? It cannot be brought back", yes: "Delete", no: "Keep",
+    noReplays: "No replays yet. Switch recording on and play", watch: "Watch", renTip: "Rename", save: "Save", cancel: "Cancel", delTip: "Delete the replay", delAsk: "Delete this replay? It cannot be brought back", yes: "Delete", no: "Keep",
     turns: "turns:", noName: "No name", replayPart: "only some turns", replayOld: "its build is gone", replayOldTip: "Recorded with another build of the game and mods, which is no longer here", mb: "MB", kb: "KB",
     watching: "<b>Replay open</b>", watched: "<b>Replay closed</b>", noBuild: "<b>The build this replay was recorded with is gone</b>", replayBad: "<b>The replay ended with an error.</b> Report: last_replay.log",
     crashed: "<b>The game ended with an error.</b> Report: last_run.log",
@@ -211,7 +213,7 @@ const T = {
 const SPEEDS = [1, 3, 5, 10, 20]; // the defaults, S.speeds holds the player's
 const DEFAULT_KEYS = ["Ctrl+1", "Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5"];
 let S = { lang: "ru", mods: [], disabled: [], phase: "ready", current: "", progress: 0, gameDir: "", vanilla: "", built: "", fresh: false, rebuild: false, keys: DEFAULT_KEYS.slice(), speeds: SPEEDS.slice(), modStates: {}, record: false, replays: null };
-let tab = "game", asking = "";
+let tab = "game", asking = "", naming = "", typed = "";
 let waiting = -1;
 const send = m => window.ipc.postMessage(m);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -287,16 +289,39 @@ function renderReplays(locked) {
   if (!S.replays.length) { box.innerHTML = `<div class="empty">${t.noReplays}</div>`; return; }
   box.innerHTML = S.replays.map(r => {
     if (asking === r.who) return `<div class="replay ask"><span>${t.delAsk}</span><button class="yes" data-yes="${esc(r.who)}">${t.yes}</button><button data-no="1">${t.no}</button></div>`;
+    if (naming === r.who) return `<div class="replay ask"><input id="newname" maxlength="80" placeholder="${esc(r.name || t.noName)}"><button data-save="1">${t.save}</button><button data-cancel="1">${t.cancel}</button></div>`;
     const note = r.ok < 2 ? `<span class="note" title="${t.replayOldTip}">${r.ok ? t.replayPart : t.replayOld}</span>` : "";
     const size = r.bytes < 1e6 ? Math.max(1, Math.round(r.bytes / 1e3)) + " " + t.kb : (r.bytes / 1e6).toFixed(1) + " " + t.mb;
-    return `<div class="replay"><span class="when">${esc(r.name || t.noName)}${note}</span><span class="num">${replayDate(r.to)}</span><span class="num">${t.turns} ${r.turns}</span><span class="num">${size}</span>`
+    return `<div class="replay"><span class="when" title="${esc(r.own && r.name ? r.own + " (" + r.name + ")" : r.own || r.name || "")}">${esc(r.own || r.name || t.noName)}${note}</span><span class="num">${replayDate(r.to)}</span><span class="num">${t.turns} ${r.turns}</span><span class="num">${size}</span>`
       + `<button data-watch="${esc(r.who)}" ${locked || !r.ok ? "disabled" : ""}>${t.watch}</button>`
+      + `<button data-ren="${esc(r.who)}" title="${t.renTip}">&#9998;</button>`
       + `<button class="del" data-del="${esc(r.who)}" title="${t.delTip}" ${locked ? "disabled" : ""}>&#10005;</button></div>`;
   }).join("");
   box.querySelectorAll("[data-watch]").forEach(b => b.onclick = () => { S.phase = "watching"; render(); send("watch:" + b.dataset.watch); });
-  box.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { asking = b.dataset.del; render(); });
+  box.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { asking = b.dataset.del; naming = ""; render(); });
   box.querySelectorAll("[data-no]").forEach(b => b.onclick = () => { asking = ""; render(); });
   box.querySelectorAll("[data-yes]").forEach(b => b.onclick = () => { asking = ""; send("delreplay:" + b.dataset.yes); });
+  box.querySelectorAll("[data-ren]").forEach(b => b.onclick = () => {
+    const r = S.replays.find(r => r.who === b.dataset.ren);
+    asking = ""; naming = r.who; typed = r.own || r.name || "";
+    render();
+    document.getElementById("newname").select();
+  });
+  const f = document.getElementById("newname");
+  if (f) {
+    const end = () => { naming = ""; render(); };
+    const save = () => {
+      const r = S.replays.find(r => r.who === naming), n = f.value.replace(/\s+/g, " ").trim();
+      r.own = n === r.name ? "" : n;
+      send("renreplay:" + r.who + "\t" + r.own);
+      end();
+    };
+    f.value = typed; f.focus();
+    f.oninput = () => typed = f.value;
+    f.onkeydown = e => { e.stopPropagation(); if (e.key === "Enter") save(); else if (e.key === "Escape") end(); };
+    box.querySelector("[data-save]").onclick = save;
+    box.querySelector("[data-cancel]").onclick = end;
+  }
 }
 function parseSpeed(v) {
   const n = parseFloat(String(v).trim().replace(/^[xXхХ]+|[xXхХ]+$/g, "").replace(",", "."));
@@ -342,7 +367,7 @@ document.getElementById("rebuild").onclick = () => send("rebuild:" + (S.rebuild 
 document.getElementById("autoMod").onclick = () => send("automod:" + (S.autoMod ? 0 : 1));
 document.getElementById("autoLauncher").onclick = () => send("autolauncher:" + (S.autoLauncher ? 0 : 1));
 document.getElementById("record").onclick = () => send("record:" + (S.record ? 0 : 1));
-document.querySelectorAll("[data-tab]").forEach(a => a.onclick = () => { tab = a.dataset.tab; asking = ""; render(); if (tab === "replays") send("replays"); });
+document.querySelectorAll("[data-tab]").forEach(a => a.onclick = () => { tab = a.dataset.tab; asking = naming = ""; render(); if (tab === "replays") send("replays"); });
 document.querySelectorAll(".lang button").forEach(b => b.onclick = () => send("lang:" + b.dataset.l));
 document.querySelectorAll("[data-cmd]").forEach(a => a.onclick = () => send("open:" + a.dataset.cmd));
 document.addEventListener("contextmenu", e => e.preventDefault());

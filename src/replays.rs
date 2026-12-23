@@ -39,6 +39,32 @@ fn hidden_file(root: &Path) -> PathBuf {
     dir(root).join("hidden.txt")
 }
 
+// The viewer's own names of replays, a line for each: who, a tab, the name.
+fn names_file(root: &Path) -> PathBuf {
+    dir(root).join("names.txt")
+}
+
+fn names(root: &Path) -> HashMap<String, String> {
+    let t = std::fs::read_to_string(names_file(root)).unwrap_or_default();
+    t.lines().filter_map(|l| l.split_once('\t')).map(|(w, n)| (w.to_string(), n.to_string())).collect()
+}
+
+// An empty name: the character's again.
+pub fn rename(root: &Path, who: &str, name: &str) -> std::io::Result<()> {
+    let name: String = name.chars().filter(|c| !c.is_control()).take(80).collect();
+    let mut v = names(root);
+    if v.remove(who).is_none() && name.trim().is_empty() {
+        return Ok(());
+    }
+    if !name.trim().is_empty() {
+        v.insert(who.to_string(), name.trim().to_string());
+    }
+    let mut v: Vec<String> = v.into_iter().map(|(w, n)| format!("{w}\t{n}\n")).collect();
+    v.sort();
+    std::fs::create_dir_all(dir(root))?;
+    std::fs::write(names_file(root), v.concat())
+}
+
 fn engine(root: &Path, args: &[&std::ffi::OsStr]) -> String {
     let mut c = Command::new(crate::update::game_exe(root));
     c.args(args);
@@ -186,7 +212,7 @@ pub fn delete(root: &Path, who: &str) -> std::io::Result<()> {
         t.push('\n');
         std::fs::write(hidden_file(root), t)?;
     }
-    Ok(())
+    rename(root, who, "")
 }
 
 // The kept turns of a file: <its name>_....states
@@ -205,12 +231,13 @@ pub fn js(root: &Path, game: Option<&Path>) -> String {
     let v = list(root);
     prune(root, &v);
     let have: Vec<String> = if v.is_empty() { vec![] } else { builds(root, game).into_iter().map(|b| b.0).collect() };
+    let own = names(root);
     let rows: Vec<String> = v
         .iter()
         .map(|r| {
             let n = r.builds.iter().filter(|(e, d)| have.contains(e) && have.contains(d)).count();
             let ok = if n == r.builds.len() { 2 } else { (n > 0) as u8 };
-            format!("{{who:{},name:{},turns:{},bytes:{},to:{},ok:{ok}}}", js_str(&r.who), js_str(&r.name), r.turns, r.bytes, r.to)
+            format!("{{who:{},name:{},own:{},turns:{},bytes:{},to:{},ok:{ok}}}", js_str(&r.who), js_str(&r.name), js_str(own.get(&r.who).map(|n| n.as_str()).unwrap_or("")), r.turns, r.bytes, r.to)
         })
         .collect();
     format!("rs.update({{replays:[{}]}})", rows.join(","))
@@ -234,6 +261,18 @@ mod tests {
         assert_eq!((v[0].who.as_str(), v[0].turns), ("-:7:1", 80));
         assert_eq!(v[1].files, ["a.rsreplay", "b.rsreplay"], "only names of the folder");
         assert_eq!(v[1].builds[1], ("ff".to_string(), "dd".to_string()));
+    }
+
+    #[test]
+    fn a_replay_has_a_name_of_its_own() {
+        let root = std::env::temp_dir().join(format!("rsl_names_{}", std::process::id()));
+        rename(&root, "character_1:5", " Бой с \"троллем\"\n\t ").unwrap();
+        rename(&root, "character_2:7", "x").unwrap();
+        assert_eq!(names(&root)["character_1:5"], "Бой с \"троллем\"");
+        rename(&root, "character_1:5", "Второй").unwrap();
+        rename(&root, "character_2:7", "").unwrap();
+        assert_eq!(names(&root), HashMap::from([("character_1:5".to_string(), "Второй".to_string())]));
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
