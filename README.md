@@ -19,7 +19,7 @@
 
 - **Обновлять мод автоматически**: при запуске лаунчер скачивает новый `RogueShard.sml` из
   последнего релиза `v<версия>` этого репозитория.
-- **Обновлять лаунчер автоматически**: новый лаунчер (релиз `launcher-<n>`, версия 1.<n>: `launcher-18` это 1.18) ставится поверх
+- **Обновлять лаунчер автоматически**: новый лаунчер (релиз `launcher-<n>`, версия 1.<n>: `launcher-19` это 1.19) ставится поверх
   старого, его версия видна под названием в окне лаунчера. Папка `mods`, настройки и сборка остаются.
 
 ## Реплеи
@@ -51,7 +51,7 @@ a `data.win` and runs the game on the Rogue Shard engine, without changing the g
 
 Download `RogueShard_Launcher-<n>.zip` from [Releases](../../releases), unpack it anywhere and run
 `Launcher.exe`. Settings has two switches, both on by default: the mod updates itself from the
-newest `v<version>` release, and the launcher from the newest `launcher-<n>` release (version 1.<n>: `launcher-18` is 1.18, shown under the title).
+newest `v<version>` release, and the launcher from the newest `launcher-<n>` release (version 1.<n>: `launcher-19` is 1.19, shown under the title).
 
 ## Replays
 
