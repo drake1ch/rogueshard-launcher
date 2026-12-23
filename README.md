@@ -22,16 +22,20 @@
 - **Обновлять лаунчер автоматически**: новый лаунчер (релиз `launcher-<n>`, версия 1.<n>: `launcher-18` это 1.18) ставится поверх
   старого, его версия видна под названием в окне лаунчера. Папка `mods`, настройки и сборка остаются.
 
-## Демки
+## Реплеи
 
-На вкладке «Демки» включается запись каждой игры и лежит список записанных (папка `demos`).
-Демка хранит нажатия, а не видео, около 2 МБ за час, и проигрывает её сама игра:
+На вкладке «Реплеи» включается запись каждой игры и лежат записанные прохождения (папка `replays`).
+На каждого персонажа один реплей: выход из игры его не обрывает, следующий запуск продолжает.
+Файл хранит не видео, а то, из чего игра сама повторит каждый ход, около 2 МБ за 10 минут:
 
-- мотать можно в обе стороны по шкале или кнопками -100, -15, +15, +100 кадров, скорость от 0.5 до 16;
-- «Поиграть» (F9) отдаёт игру вам с этого места: инвентарь, лог, ходьба. «К демке» возвращает всё как было;
-- ваши сохранения демка не читает и не меняет;
-- нужна та же сборка игры и модов. Когда моды меняются, лаунчер хранит старую сборку (около 190 МБ
-  в `cache\demos`), пока жива хоть одна её демка.
+- при первом просмотре ходы загружаются (на 10 минут игры уходит около двух), загруженное видно на шкале и
+  сохраняется в `cache\replays\states` (до 6 ГБ, старое удаляется само);
+- внутри локации любой ход открывается сразу, другая локация - после короткой загрузки;
+- кнопки -10, -1, +1, +10 ходов, прошлая и следующая локация, скорость от 0.5 до 16;
+- на паузе игра ваша: инвентарь, лог, ходьба. «Вернуть ход» (F9) или воспроизведение отменяют сделанное;
+- ваши сохранения реплей не читает и не меняет;
+- реплею нужны те же игра, моды и движок. Когда они меняются, лаунчер хранит старые (около 190 МБ
+  в `cache\replays`), пока жив хоть один их реплей.
 
 ---
 
@@ -44,13 +48,16 @@ Download `RogueShard_Launcher-<n>.zip` from [Releases](../../releases), unpack i
 `Launcher.exe`. Settings has two switches, both on by default: the mod updates itself from the
 newest `v<version>` release, and the launcher from the newest `launcher-<n>` release (version 1.<n>: `launcher-18` is 1.18, shown under the title).
 
-## Demos
+## Replays
 
-The Demos tab switches recording on and lists the recorded games (`demos`). A demo holds input, not
-video (about 2 MB an hour), and the game itself plays it: go to any place, change the speed, or
-take over from any frame (F9) and go back to the demo. Your saves are neither read nor written.
-A demo needs its own build of the game and mods: after a mod update the launcher keeps the old one
-(about 190 MB in `cache\demos`) while a demo needs it.
+The Replays tab switches recording on and lists the recorded playthroughs (`replays`), one for each
+character: leaving the game does not end it, the next start goes on with it. A file holds no video but
+what the game needs to work every turn out again, about 2 MB for 10 minutes. The turns load the
+first time a replay is watched (about two minutes for 10 of play) and are kept in `cache\replays\states`
+(up to 6 GB). Any turn of a location opens at once, another location after a short load. While it is
+paused the game is yours; "Restore turn" (F9) or playing on takes back what you did. Your saves are
+neither read nor written. A replay needs its own build of the game, the mods and the engine: the
+launcher keeps the old one (about 190 MB in `cache\replays`) while a replay needs it.
 
 ## Building
 

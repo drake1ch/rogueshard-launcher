@@ -1,0 +1,249 @@
+// Replays: runs recorded by the engine (replays\*.rsreplay, a file for each time the game was on)
+// and watched in it, one replay for each character whatever number of files it is in. A replay holds
+// input and where the turns end, so it needs the very engine and data.win it was recorded with. When
+// the mods or the engine change, the old ones go to cache\replays\<hash>.win and <hash>.exe while a
+// replay still needs them. cache\replays\states holds the turns the engine worked out (its own
+// business, it keeps them within a size).
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Mutex;
+
+use crate::{js_str, stamp};
+
+pub struct Replay {
+    pub who: String,
+    name: String,
+    turns: u64,
+    bytes: u64,
+    to: u64, // the last turn's time
+    files: Vec<String>,
+    builds: Vec<(String, String)>, // the engine's and the data.win's hash
+}
+
+pub fn dir(root: &Path) -> PathBuf {
+    root.join("replays")
+}
+
+pub fn cache(root: &Path) -> PathBuf {
+    root.join("cache").join("replays")
+}
+
+// Characters deleted from the list whose turns share a file with another's.
+fn hidden_file(root: &Path) -> PathBuf {
+    dir(root).join("hidden.txt")
+}
+
+fn engine(root: &Path, args: &[&std::ffi::OsStr]) -> String {
+    let mut c = Command::new(crate::update::game_exe(root));
+    c.args(args);
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut c, crate::CREATE_NO_WINDOW);
+    c.output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default()
+}
+
+fn all(root: &Path) -> Vec<Replay> {
+    parse(&engine(root, &["replay-list".as_ref(), dir(root).as_os_str()]))
+}
+
+pub fn list(root: &Path) -> Vec<Replay> {
+    let gone = std::fs::read_to_string(hidden_file(root)).unwrap_or_default();
+    all(root).into_iter().filter(|r| !gone.lines().any(|l| l == r.who)).collect()
+}
+
+// The engine's lines: who, name, turns, bytes, first and last time, files, builds; the last played first.
+fn parse(t: &str) -> Vec<Replay> {
+    let mut v: Vec<Replay> = t
+        .lines()
+        .filter_map(|l| {
+            let f: Vec<&str> = l.trim_end_matches('\r').split('\t').collect();
+            let [who, name, turns, bytes, _, to, files, builds] = f[..] else { return None };
+            let files: Vec<String> = files.split('|').filter(|f| is_file_name(f)).map(|f| f.to_string()).collect();
+            let builds = builds.split('|').filter_map(|b| b.split_once(':')).map(|(e, d)| (e.to_string(), d.to_string())).collect();
+            Some(Replay { who: who.into(), name: name.into(), turns: turns.parse().ok()?, bytes: bytes.parse().ok()?, to: to.parse().ok()?, files, builds })
+        })
+        .collect();
+    v.sort_by(|a, b| b.to.cmp(&a.to));
+    v
+}
+
+fn is_file_name(f: &str) -> bool {
+    f.ends_with(".rsreplay") && !f.contains(['/', '\\', ':']) && !f.contains("..")
+}
+
+// The hash of a data.win or an engine, read again only when the file changed.
+fn hash(root: &Path, p: &Path) -> String {
+    static KNOWN: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
+    let key = format!("{} {}", p.display(), stamp(p));
+    if let Some(h) = KNOWN.lock().unwrap().get_or_insert_with(HashMap::new).get(&key) {
+        return h.clone();
+    }
+    let h = engine(root, &["demo-list".as_ref(), "--hash".as_ref(), p.as_os_str()]).trim().to_string();
+    if h.len() == 16 {
+        KNOWN.lock().unwrap().get_or_insert_with(HashMap::new).insert(key, h.clone());
+    }
+    h
+}
+
+fn kept(root: &Path) -> Vec<(String, PathBuf)> {
+    let rd = std::fs::read_dir(cache(root)).into_iter().flatten().flatten();
+    rd.map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|e| e == "win" || e == "exe"))
+        .map(|p| (crate::stem(&p), p))
+        .filter(|(h, _)| h.len() == 16 && h.chars().all(|c| c.is_ascii_hexdigit()))
+        .collect()
+}
+
+// Every engine and data.win a replay may be watched with: (hash, file).
+fn builds(root: &Path, game: Option<&Path>) -> Vec<(String, PathBuf)> {
+    let mut own = vec![root.join("cache").join("data.win"), crate::update::game_exe(root)];
+    own.extend(game.into_iter().flat_map(|g| [g.join("data.win"), g.join("vanilla.win")]));
+    let mut v: Vec<_> = own.into_iter().filter(|p| p.exists()).map(|p| (hash(root, &p), p)).collect();
+    v.extend(kept(root));
+    v
+}
+
+// How to watch a character's replay: the engine to begin with, and its arguments after `launch`.
+pub fn watch(root: &Path, game: &Path, who: &str) -> Option<(PathBuf, Vec<String>)> {
+    let r = list(root).into_iter().find(|r| r.who == who)?;
+    let have = builds(root, Some(game));
+    let find = |h: &str| have.iter().find(|b| b.0 == h).map(|b| b.1.clone());
+    // the first turn's build, else the first that is still here (the player says so of the rest)
+    let (exe, data) = r.builds.iter().find_map(|(e, d)| Some((find(e)?, find(d)?)))?;
+    let text = |p: &Path| p.display().to_string();
+    let mut a = vec!["--data".into(), text(&data), "--who".into(), who.into(), "--cache".into(), text(&cache(root).join("states"))];
+    for f in &r.files {
+        a.extend(["--replay".into(), text(&dir(root).join(f))]);
+    }
+    for (h, p) in &have {
+        a.extend(["--build".into(), format!("{h}={}", text(p))]);
+    }
+    Some((exe, a))
+}
+
+// Before cache\data.win is built anew.
+pub fn keep_build(root: &Path) {
+    let data = root.join("cache").join("data.win");
+    let v = list(root);
+    if v.is_empty() || !data.exists() {
+        return;
+    }
+    let h = hash(root, &data);
+    let to = cache(root).join(format!("{h}.win"));
+    if h.len() == 16 && v.iter().any(|r| r.builds.iter().any(|b| b.1 == h)) && !to.exists() {
+        let _ = std::fs::create_dir_all(cache(root));
+        let _ = std::fs::rename(&data, &to);
+    }
+}
+
+// After a recorded game: its engine, which the next version of the launcher replaces.
+pub fn keep_engine(root: &Path) {
+    let exe = crate::update::game_exe(root);
+    let h = hash(root, &exe);
+    let to = cache(root).join(format!("{h}.exe"));
+    if h.len() == 16 && !to.exists() {
+        let _ = std::fs::create_dir_all(cache(root));
+        let _ = std::fs::copy(&exe, &to);
+    }
+}
+
+// The kept builds no replay needs any more. Only when the list could be read: an engine that did
+// not answer is not a folder without replays.
+fn prune(root: &Path, v: &[Replay]) {
+    let files = std::fs::read_dir(dir(root)).into_iter().flatten().flatten().filter(|e| e.path().extension().is_some_and(|x| x == "rsreplay")).count();
+    if v.is_empty() && files > 0 {
+        return;
+    }
+    for (h, p) in kept(root) {
+        if !v.iter().any(|r| r.builds.iter().any(|b| b.0 == h || b.1 == h)) {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+}
+
+// Deletes a character's replay: the files that hold nobody else's turns; one that does stays, and
+// the character is not listed any more.
+pub fn delete(root: &Path, who: &str) -> std::io::Result<()> {
+    let v = list(root);
+    let Some(r) = v.iter().find(|r| r.who == who) else { return Ok(()) };
+    let mut shared = false;
+    for f in &r.files {
+        if v.iter().any(|o| o.who != who && o.files.contains(f)) {
+            shared = true;
+        } else {
+            std::fs::remove_file(dir(root).join(f))?;
+        }
+    }
+    if shared {
+        let mut t = std::fs::read_to_string(hidden_file(root)).unwrap_or_default();
+        t += who;
+        t.push('\n');
+        std::fs::write(hidden_file(root), t)?;
+    }
+    Ok(())
+}
+
+// rs.update({replays: [...]}) for the page. ok: 2 all of it can be watched, 1 a part, 0 none.
+pub fn js(root: &Path, game: Option<&Path>) -> String {
+    let v = list(root);
+    prune(root, &v);
+    let have: Vec<String> = if v.is_empty() { vec![] } else { builds(root, game).into_iter().map(|b| b.0).collect() };
+    let rows: Vec<String> = v
+        .iter()
+        .map(|r| {
+            let n = r.builds.iter().filter(|(e, d)| have.contains(e) && have.contains(d)).count();
+            let ok = if n == r.builds.len() { 2 } else { (n > 0) as u8 };
+            format!("{{who:{},name:{},turns:{},bytes:{},to:{},ok:{ok}}}", js_str(&r.who), js_str(&r.name), r.turns, r.bytes, r.to)
+        })
+        .collect();
+    format!("rs.update({{replays:[{}]}})", rows.join(","))
+}
+
+// A new file: the local date and time, so that names sort by age.
+pub fn new_file(root: &Path) -> PathBuf {
+    let _ = std::fs::create_dir_all(dir(root));
+    let (y, mo, d, h, mi, s) = crate::civil(std::time::SystemTime::now());
+    dir(root).join(format!("{y:04}-{mo:02}-{d:02}_{h:02}-{mi:02}-{s:02}.rsreplay"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lines_of_the_engine() {
+        let v = parse("character_1:5\tЙоргрим\t400\t9000\t10\t20\ta.rsreplay|..\\b.rsreplay|b.rsreplay\tff:ee|ff:dd\r\nnoise\n-:7:1\t\t80\t5\t30\t40\tb.rsreplay\tff:ee\n");
+        assert_eq!(v.len(), 2);
+        assert_eq!((v[0].who.as_str(), v[0].turns), ("-:7:1", 80));
+        assert_eq!(v[1].files, ["a.rsreplay", "b.rsreplay"], "only names of the folder");
+        assert_eq!(v[1].builds[1], ("ff".to_string(), "dd".to_string()));
+    }
+
+    // With the real engine: RSL_ROOT is a test launcher folder whose engine and cache\\data.win made
+    // its replays. It deletes them.
+    // RSL_ROOT=... cargo test --release -- --ignored builds_are_kept
+    #[test]
+    #[ignore]
+    fn builds_are_kept_for_their_replays() {
+        let root = PathBuf::from(std::env::var("RSL_ROOT").expect("RSL_ROOT"));
+        let data = root.join("cache").join("data.win");
+        let (h, e) = (hash(&root, &data), hash(&root, &crate::update::game_exe(&root)));
+        let mine = list(&root).into_iter().find(|r| r.builds.contains(&(e.clone(), h.clone()))).expect("a replay of this build").who;
+        let with = |w: &str| watch(&root, Path::new("none"), w).map(|a| a.1[1].clone());
+        assert_eq!(with(&mine), Some(data.display().to_string()));
+        keep_build(&root);
+        keep_engine(&root);
+        let (to, exe) = (cache(&root).join(format!("{h}.win")), cache(&root).join(format!("{e}.exe")));
+        assert!(!data.exists() && to.exists() && exe.exists());
+        assert_eq!(with(&mine), Some(to.display().to_string()));
+        std::fs::write(&data, "another build").unwrap();
+        assert!(js(&root, None).contains(&js_str(&mine)) && to.exists() && exe.exists());
+        for r in list(&root) {
+            delete(&root, &r.who).unwrap();
+        }
+        js(&root, None);
+        assert!(!to.exists() && !exe.exists() && data.exists());
+        assert!(list(&root).is_empty());
+    }
+}

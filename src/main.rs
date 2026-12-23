@@ -7,8 +7,8 @@
 //   cache\         data.win built from them, build.key, patch.log
 //   keys.ini       the speed hotkeys, read by the engine
 //   launcher.ini   language, "rebuild every launch", the hotkeys
-//   last_run.log   the engine's output of the last game (last_demo.log: of the last demo watched)
-//   demos\         recorded runs (demos.rs)
+//   last_run.log   the engine's output of the last game (last_replay.log: of the last replay watched)
+//   replays\       recorded games (replays.rs)
 //
 // Play: when mods\ holds .sml files and the build is stale (mods, load order or vanilla file
 // changed, not the patcher: cache\build.key, the same key as `rsr launch`) or "rebuild" is on, ModPatcher
@@ -27,7 +27,7 @@ use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::window::WindowBuilder;
 use wry::WebViewBuilder;
 
-mod demos;
+mod replays;
 mod update;
 
 #[cfg(windows)]
@@ -50,7 +50,7 @@ enum Ev {
 struct Settings {
     lang: String,
     rebuild: bool,
-    record: bool, // every game is recorded into demos\
+    record: bool, // every game is recorded into replays\
     keys: Vec<String>,
     speeds: Vec<f64>, // the speed of each hotkey ("speed<i>=" in launcher.ini)
     disabled: Vec<String>, // mods switched off (file names without .sml)
@@ -466,7 +466,7 @@ fn play(app: Arc<Mutex<App>>, proxy: EventLoopProxy<Ev>) {
         let out = root.join("cache").join("data.win");
         debug(&root, &format!("play: vanilla {}, {} mods, fresh {}", vanilla.display(), mods.len(), is_fresh(&root, &key)));
         if rebuild || !is_fresh(&root, &key) {
-            demos::keep_build(&root);
+            replays::keep_build(&root);
             if !patch(&root, &vanilla, &mods, &disabled, &out, &key, &proxy) {
                 done("failed");
                 return;
@@ -491,9 +491,9 @@ fn play(app: Arc<Mutex<App>>, proxy: EventLoopProxy<Ev>) {
     // the game's own saves and settings (%LOCALAPPDATA%\StoneShard), as the real game
     c.arg("--game").arg(&game).arg("--real-saves");
     if record {
-        let f = demos::new_file(&root);
-        log(&proxy, "", &format!("demos\\{}", f.file_name().unwrap_or_default().to_string_lossy()));
-        c.arg("--record").arg(f);
+        let f = replays::new_file(&root);
+        log(&proxy, "", &format!("replays\\{}", f.file_name().unwrap_or_default().to_string_lossy()));
+        c.arg("--record-replay").arg(f);
     }
     if let Ok(f) = std::fs::File::create(root.join("last_run.log")) {
         if let Ok(f2) = f.try_clone() {
@@ -512,7 +512,11 @@ fn play(app: Arc<Mutex<App>>, proxy: EventLoopProxy<Ev>) {
         debug(&root, &format!("play: DLC owned [{owned}], installed [{installed}]"));
         c.env("RSR_STEAM_OWNED", owned).env("RSR_STEAM_INSTALLED", installed);
     }
-    let ok = match c.status() {
+    let ended = c.status();
+    if record {
+        replays::keep_engine(&root);
+    }
+    let ok = match ended {
         Ok(s) if s.success() => {
             log(&proxy, "o", "game closed");
             done("closed");
@@ -533,9 +537,9 @@ fn play(app: Arc<Mutex<App>>, proxy: EventLoopProxy<Ev>) {
     let _ = proxy.send_event(Ev::GameEnded(ok));
 }
 
-// A demo in the engine's player, on a thread of its own. The engine plays it in a save folder of
-// the demo's own; the player's saves are not passed at all.
-fn watch(app: Arc<Mutex<App>>, proxy: EventLoopProxy<Ev>, file: String) {
+// A character's replay in the engine's player, on a thread of its own. The engine plays it in a save
+// folder of its own; the player's saves are not passed at all.
+fn watch(app: Arc<Mutex<App>>, proxy: EventLoopProxy<Ev>, who: String) {
     let (root, game, lang) = {
         let a = app.lock().unwrap();
         (a.root.clone(), a.game.clone(), a.settings.lang.clone())
@@ -544,40 +548,33 @@ fn watch(app: Arc<Mutex<App>>, proxy: EventLoopProxy<Ev>, file: String) {
         app.lock().unwrap().busy = false;
         send_js(&proxy, format!("rs.update({{phase:{}}})", js_str(phase)));
     };
-    let (Some(game), Some(path)) = (game, demos::path_of(&root, &file)) else {
+    let Some(game) = game else {
         done("noGame");
         return;
     };
-    let Some(data) = demos::build_for(&root, Some(&game), &file) else {
+    let Some((exe, args)) = replays::watch(&root, &game, &who) else {
         done("noBuild");
         return;
     };
     send_js(&proxy, "rs.update({phase:\"watching\"})".into());
-    let mut c = Command::new(update::game_exe(&root));
-    c.current_dir(&root).arg("launch").arg("--data").arg(&data).arg("--game").arg(&game).arg("--demo").arg(&path).env("RSR_LANG", lang);
-    if let Ok(f) = std::fs::File::create(root.join("last_demo.log")) {
+    let mut c = Command::new(&exe);
+    c.current_dir(&root).arg("launch").arg("--game").arg(&game).args(&args).env("RSR_LANG", lang);
+    if let Ok(f) = std::fs::File::create(root.join("last_replay.log")) {
         if let Ok(f2) = f.try_clone() {
             c.stdout(f).stderr(f2);
         }
     }
     #[cfg(windows)]
     c.creation_flags(CREATE_NO_WINDOW);
-    debug(&root, &format!("watch: {file} with {}", data.display()));
-    log(&proxy, "", &format!("demos\\{file}"));
+    debug(&root, &format!("watch: {who}: {} {args:?}", exe.display()));
     let _ = proxy.send_event(Ev::GameStarted);
     let code = c.status().ok().and_then(|s| s.code());
     debug(&root, &format!("watch: code {code:?}"));
-    match code {
-        Some(0) => done("watched"),
-        // the replay left the recording; the player has said so
-        Some(3) => {
-            log(&proxy, "w", "the replay left the recording: last_demo.log");
-            done("watched");
-        }
-        c => {
-            log(&proxy, "e", &format!("the demo ended with code {}: last_demo.log", c.unwrap_or(-1)));
-            done("demoBad");
-        }
+    if code == Some(0) {
+        done("watched");
+    } else {
+        log(&proxy, "e", &format!("the replay ended with code {}: last_replay.log", code.unwrap_or(-1)));
+        done("replayBad");
     }
     let _ = proxy.send_event(Ev::GameEnded(code == Some(0)));
 }
@@ -952,7 +949,7 @@ fn main() {
                         if cmd == "ready" && autoplay {
                             autoplay = false;
                             update_due = false;
-                            // --watch FILE: a demo instead (tests)
+                            // --watch WHO: a replay instead (tests)
                             let w = std::env::args().skip_while(|a| a != "--watch").nth(1);
                             let _ = ipc_self.send_event(Ev::Ipc(w.map(|w| format!("watch:{w}")).unwrap_or("play".into())));
                         }
@@ -1001,14 +998,14 @@ fn main() {
                         let js = a.state_js();
                         let _ = webview.evaluate_script(&js);
                     }
-                    "demos" | "deldemo" => {
-                        if let Some(p) = (cmd == "deldemo").then(|| demos::path_of(&a.root, &arg)).flatten() {
-                            if let Err(e) = std::fs::remove_file(&p) {
-                                log(&proxy, "e", &format!("{}: {e}", p.display()));
+                    "replays" | "delreplay" => {
+                        if cmd == "delreplay" {
+                            if let Err(e) = replays::delete(&a.root, &arg) {
+                                log(&proxy, "e", &format!("replays: {e}"));
                             }
                         }
                         let (root, game, p2) = (a.root.clone(), a.game.clone(), proxy.clone());
-                        std::thread::spawn(move || send_js(&p2, demos::js(&root, game.as_deref())));
+                        std::thread::spawn(move || send_js(&p2, replays::js(&root, game.as_deref())));
                     }
                     "watch" if !a.busy => {
                         a.busy = true;
@@ -1074,9 +1071,9 @@ fn main() {
                                 let _ = std::fs::create_dir_all(&d);
                                 d.display().to_string()
                             }
-                            "demos" => {
-                                let _ = std::fs::create_dir_all(demos::dir(&a.root));
-                                demos::dir(&a.root).display().to_string()
+                            "replays" => {
+                                let _ = std::fs::create_dir_all(replays::dir(&a.root));
+                                replays::dir(&a.root).display().to_string()
                             }
                             "logs" => a.root.display().to_string(),
                             _ => WIKI.to_string(),
