@@ -19,7 +19,16 @@ pub struct Replay {
     bytes: u64,
     to: u64, // the last turn's time
     files: Vec<String>,
-    builds: Vec<(String, String)>, // the engine's and the data.win's hash
+    builds: Vec<Build>,
+}
+
+// What turns were recorded with. Another data.win does as well when its Rogue Shard is the same:
+// the other mods are not compared.
+#[derive(PartialEq, Debug)]
+struct Build {
+    engine: String, // hashes
+    data: String,
+    shard: String, // the version of Rogue Shard; empty: not noted (an older engine)
 }
 
 pub fn dir(root: &Path) -> PathBuf {
@@ -90,7 +99,13 @@ fn parse(t: &str) -> Vec<Replay> {
             let f: Vec<&str> = l.trim_end_matches('\r').split('\t').collect();
             let [who, name, turns, bytes, _, to, files, builds] = f[..] else { return None };
             let files: Vec<String> = files.split('|').filter(|f| is_file_name(f)).map(|f| f.to_string()).collect();
-            let builds = builds.split('|').filter_map(|b| b.split_once(':')).map(|(e, d)| (e.to_string(), d.to_string())).collect();
+            let builds = builds
+                .split('|')
+                .filter_map(|b| {
+                    let mut p = b.split(':').map(|x| x.to_string());
+                    Some(Build { engine: p.next()?, data: p.next()?, shard: p.next().unwrap_or_default() })
+                })
+                .collect();
             Some(Replay { who: who.into(), name: name.into(), turns: turns.parse().ok()?, bytes: bytes.parse().ok()?, to: to.parse().ok()?, files, builds })
         })
         .collect();
@@ -102,15 +117,22 @@ fn is_file_name(f: &str) -> bool {
     f.ends_with(".rsreplay") && !f.contains(['/', '\\', ':']) && !f.contains("..")
 }
 
-// The hash of a data.win or an engine, read again only when the file changed.
+// The hash of a data.win or an engine.
 fn hash(root: &Path, p: &Path) -> String {
-    static KNOWN: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
+    look(root, p).0
+}
+
+// That and the version of Rogue Shard in it, read again only when the file changed.
+fn look(root: &Path, p: &Path) -> (String, String) {
+    static KNOWN: Mutex<Option<HashMap<String, (String, String)>>> = Mutex::new(None);
     let key = format!("{} {}", p.display(), stamp(p));
     if let Some(h) = KNOWN.lock().unwrap().get_or_insert_with(HashMap::new).get(&key) {
         return h.clone();
     }
-    let h = engine(root, &["demo-list".as_ref(), "--hash".as_ref(), p.as_os_str()]).trim().to_string();
-    if h.len() == 16 {
+    let h = engine(root, &["demo-list".as_ref(), "--hash".as_ref(), p.as_os_str()]);
+    let (h, v) = h.trim().split_once('\t').unwrap_or((h.trim(), ""));
+    let h = (h.to_string(), v.to_string());
+    if h.0.len() == 16 {
         KNOWN.lock().unwrap().get_or_insert_with(HashMap::new).insert(key, h.clone());
     }
     h
@@ -134,13 +156,19 @@ fn builds(root: &Path, game: Option<&Path>) -> Vec<(String, PathBuf)> {
     v
 }
 
+// A data.win for turns of build b whose own is gone: one with the same Rogue Shard.
+fn like(root: &Path, have: &[(String, PathBuf)], b: &Build) -> Option<PathBuf> {
+    let win = |p: &PathBuf| p.extension().is_some_and(|e| e == "win");
+    have.iter().map(|h| &h.1).filter(|p| !b.shard.is_empty() && win(p)).find(|p| look(root, p).1 == b.shard).cloned()
+}
+
 // How to watch a character's replay: the engine to begin with, and its arguments after `launch`.
 pub fn watch(root: &Path, game: &Path, who: &str) -> Option<(PathBuf, Vec<String>)> {
     let r = list(root).into_iter().find(|r| r.who == who)?;
     let have = builds(root, Some(game));
     let find = |h: &str| have.iter().find(|b| b.0 == h).map(|b| b.1.clone());
     // the first turn's build, else the first that is still here (the player says so of the rest)
-    let (exe, data) = r.builds.iter().find_map(|(e, d)| Some((find(e)?, find(d)?)))?;
+    let (exe, data) = r.builds.iter().find_map(|b| Some((find(&b.engine)?, find(&b.data).or_else(|| like(root, &have, b))?)))?;
     let text = |p: &Path| p.display().to_string();
     let mut a = vec!["--data".into(), text(&data), "--who".into(), who.into(), "--cache".into(), text(&states(root))];
     for f in &r.files {
@@ -148,6 +176,11 @@ pub fn watch(root: &Path, game: &Path, who: &str) -> Option<(PathBuf, Vec<String
     }
     for (h, p) in &have {
         a.extend(["--build".into(), format!("{h}={}", text(p))]);
+    }
+    for b in r.builds.iter().filter(|b| find(&b.data).is_none()) {
+        if let Some(p) = like(root, &have, b) {
+            a.extend(["--like".into(), format!("{}={}", b.data, text(&p))]);
+        }
     }
     Some((exe, a))
 }
@@ -161,7 +194,7 @@ pub fn keep_build(root: &Path) {
     }
     let h = hash(root, &data);
     let to = cache(root).join(format!("{h}.win"));
-    if h.len() == 16 && v.iter().any(|r| r.builds.iter().any(|b| b.1 == h)) && !to.exists() {
+    if h.len() == 16 && v.iter().any(|r| r.builds.iter().any(|b| b.data == h)) && !to.exists() {
         let _ = std::fs::create_dir_all(cache(root));
         let _ = std::fs::rename(&data, &to);
     }
@@ -186,7 +219,7 @@ fn prune(root: &Path, v: &[Replay]) {
         return;
     }
     for (h, p) in kept(root) {
-        if !v.iter().any(|r| r.builds.iter().any(|b| b.0 == h || b.1 == h)) {
+        if !v.iter().any(|r| r.builds.iter().any(|b| b.engine == h || b.data == h)) {
             let _ = std::fs::remove_file(p);
         }
     }
@@ -230,12 +263,13 @@ fn forget_states(root: &Path, f: &str) {
 pub fn js(root: &Path, game: Option<&Path>) -> String {
     let v = list(root);
     prune(root, &v);
-    let have: Vec<String> = if v.is_empty() { vec![] } else { builds(root, game).into_iter().map(|b| b.0).collect() };
+    let have = if v.is_empty() { vec![] } else { builds(root, game) };
+    let is = |h: &str| have.iter().any(|b| b.0 == h);
     let own = names(root);
     let rows: Vec<String> = v
         .iter()
         .map(|r| {
-            let n = r.builds.iter().filter(|(e, d)| have.contains(e) && have.contains(d)).count();
+            let n = r.builds.iter().filter(|b| is(&b.engine) && (is(&b.data) || like(root, &have, b).is_some())).count();
             let ok = if n == r.builds.len() { 2 } else { (n > 0) as u8 };
             format!("{{who:{},name:{},own:{},turns:{},bytes:{},to:{},ok:{ok}}}", js_str(&r.who), js_str(&r.name), js_str(own.get(&r.who).map(|n| n.as_str()).unwrap_or("")), r.turns, r.bytes, r.to)
         })
@@ -256,11 +290,12 @@ mod tests {
 
     #[test]
     fn lines_of_the_engine() {
-        let v = parse("character_1:5\tЙоргрим\t400\t9000\t10\t20\ta.rsreplay|..\\b.rsreplay|b.rsreplay\tff:ee|ff:dd\r\nnoise\n-:7:1\t\t80\t5\t30\t40\tb.rsreplay\tff:ee\n");
+        let v = parse("character_1:5\tЙоргрим\t400\t9000\t10\t20\ta.rsreplay|..\\b.rsreplay|b.rsreplay\tff:ee|ff:dd:1.0.13.15\r\nnoise\n-:7:1\t\t80\t5\t30\t40\tb.rsreplay\tff:ee\n");
         assert_eq!(v.len(), 2);
         assert_eq!((v[0].who.as_str(), v[0].turns), ("-:7:1", 80));
         assert_eq!(v[1].files, ["a.rsreplay", "b.rsreplay"], "only names of the folder");
-        assert_eq!(v[1].builds[1], ("ff".to_string(), "dd".to_string()));
+        assert_eq!(v[1].builds[1], Build { engine: "ff".into(), data: "dd".into(), shard: "1.0.13.15".into() });
+        assert_eq!(v[1].builds[0].shard, "");
     }
 
     #[test]
@@ -298,7 +333,7 @@ mod tests {
         let root = PathBuf::from(std::env::var("RSL_ROOT").expect("RSL_ROOT"));
         let data = root.join("cache").join("data.win");
         let (h, e) = (hash(&root, &data), hash(&root, &crate::update::game_exe(&root)));
-        let mine = list(&root).into_iter().find(|r| r.builds.contains(&(e.clone(), h.clone()))).expect("a replay of this build").who;
+        let mine = list(&root).into_iter().find(|r| r.builds.iter().any(|b| b.engine == e && b.data == h)).expect("a replay of this build").who;
         let with = |w: &str| watch(&root, Path::new("none"), w).map(|a| a.1[1].clone());
         assert_eq!(with(&mine), Some(data.display().to_string()));
         keep_build(&root);
