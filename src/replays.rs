@@ -1,9 +1,10 @@
 // Replays: runs recorded by the engine (replays\*.rsreplay, a file for each time the game was on)
 // and watched in it, one replay for each character whatever number of files it is in. A replay holds
-// input and where the turns end, so it needs the very engine and data.win it was recorded with. When
-// the mods or the engine change, the old ones go to cache\replays\<hash>.win and <hash>.exe while a
-// replay still needs them. cache\replays\states holds the turns themselves: the engine writes them
-// while the game is recorded (or works them out again, if they are gone), and keeps them within a size.
+// the input and the state of every turn, and nothing the game has itself, so it opens at once anywhere.
+// Older ones hold no turns and need the very engine and data.win they were recorded with: when the mods
+// or the engine change, the old ones go to cache\replays\<hash>.win and <hash>.exe while a replay
+// still needs them. cache\replays\states holds what the engine writes while the game is recorded, the
+// turns worked out for older replays, and the game's own data for watching (own_*.pool).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -167,8 +168,14 @@ pub fn watch(root: &Path, game: &Path, who: &str) -> Option<(PathBuf, Vec<String
     let r = list(root).into_iter().find(|r| r.who == who)?;
     let have = builds(root, Some(game));
     let find = |h: &str| have.iter().find(|b| b.0 == h).map(|b| b.1.clone());
+    // files with their turns in them go with the engine that is here, and older ones beside them too:
+    // the engine those were made with cannot read the new ones
+    let here = crate::update::game_exe(root);
+    let mine = hash(root, &here);
+    let stays = r.builds.iter().any(|b| b.engine == mine);
+    let engine = |b: &Build| if stays { Some(here.clone()) } else { find(&b.engine) };
     // the first turn's build, else the first that is still here (the player says so of the rest)
-    let (exe, data) = r.builds.iter().find_map(|b| Some((find(&b.engine)?, find(&b.data).or_else(|| like(root, &have, b))?)))?;
+    let (exe, data) = r.builds.iter().find_map(|b| Some((engine(b)?, find(&b.data).or_else(|| like(root, &have, b))?)))?;
     let text = |p: &Path| p.display().to_string();
     let mut a = vec!["--data".into(), text(&data), "--who".into(), who.into(), "--cache".into(), text(&states(root))];
     for f in &r.files {
